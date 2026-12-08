@@ -72,5 +72,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Wireless debugging client (pairing, TLS connect, ADB protocol). Apache-2.0 / GPL-3 dual licensed.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.81") // self-signed cert for our ADB key
+
     testImplementation("junit:junit:4.13.2")
 }

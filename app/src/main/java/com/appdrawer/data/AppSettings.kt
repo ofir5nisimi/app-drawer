@@ -29,6 +29,15 @@ class AppSettings(context: Context) {
         get() = sp.getBoolean("autoCheck", true)
         set(v) = sp.edit().putBoolean("autoCheck", v).apply()
 
+    /** Install through Wireless ADB (silent) instead of the system installer dialog. */
+    var useAdb: Boolean
+        get() = sp.getBoolean("useAdb", false)
+        set(v) = sp.edit().putBoolean("useAdb", v).apply()
+
+    var adbPaired: Boolean
+        get() = sp.getBoolean("adbPaired", false)
+        set(v) = sp.edit().putBoolean("adbPaired", v).apply()
+
     /** Signature of the last update set we notified about, to avoid repeating notifications. */
     var lastNotified: String
         get() = sp.getString("lastNotified", "").orEmpty()

@@ -58,7 +58,7 @@ fun HomeScreen(vm: AppViewModel, onUpload: () -> Unit, onOpenApp: (String) -> Un
             }
         }
 
-        if (!ApkInstaller.canInstall(ctx)) {
+        if (!vm.useAdb && !ApkInstaller.canInstall(ctx)) {
             item {
                 InfoCard(
                     "Allow installing apps", "Android needs your OK once before App Drawer can install APKs",

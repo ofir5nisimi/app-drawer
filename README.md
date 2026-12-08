@@ -68,10 +68,28 @@ export ANDROID_HOME=/path/to/android-sdk   # platforms;android-35, build-tools;3
 ./gradlew assembleDebug                    # app/build/outputs/apk/debug/
 ```
 
+## Silent installs with Wireless debugging (Android 11+)
+
+App Drawer embeds an ADB client ([libadb-android](https://github.com/MuntashirAkon/libadb-android)) and talks to
+your phone's own Wireless debugging daemon, so installs and updates need **no confirm dialog**.
+
+One-time setup (Settings > Wireless ADB):
+1. Connect to Wi-Fi. In *Developer options* turn on **Wireless debugging**.
+2. Tap **Pair device with pairing code** — a 6-digit code appears.
+3. In App Drawer tap **Pair via notification**, pull down the notification and type the code there
+   (Android closes the pairing dialog if you leave it, which is why the code is entered in a notification).
+   Alternative: use split-screen and type the dialog's *port* and *code* into the fields in Settings.
+4. Tap **Test connection**, then switch on **Install with Wireless ADB**.
+
+Installs then run `cmd package install -r -S <size> -i com.appdrawer` over ADB. If Wireless debugging is off or
+unreachable (Wi-Fi changed, daemon restarted), App Drawer falls back to the normal installer automatically.
+Android turns Wireless debugging off when you leave the Wi-Fi network; re-enable it and installs resume
+without re-pairing.
+
 ## Notes & limits
 
-- Standard installs show Android's confirm dialog once per install/update. Silent installs (Shizuku /
-  Wireless ADB) are a planned second phase.
+- Without Wireless ADB, installs show Android's confirm dialog once per install/update.
+- The ADB library comes from JitPack (`com.github.MuntashirAkon:libadb-android`), Apache-2.0 option.
 - Android doesn't allow installing an *older* versionCode over a newer one, so old versions can be browsed
   but only newer ones can be installed.
 - Single `.apk` files only for now (no `.apks`/`.xapk` bundles).

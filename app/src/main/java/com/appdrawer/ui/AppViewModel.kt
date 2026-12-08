@@ -10,6 +10,11 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.appdrawer.adb.AdbEvents
+import com.appdrawer.adb.AdbInstaller
+import com.appdrawer.adb.AdbManager
+import com.appdrawer.adb.AdbUnavailableException
+import com.appdrawer.adb.PairingService
 import com.appdrawer.data.AppJson
 import com.appdrawer.data.AppSettings
 import com.appdrawer.data.AppVersion
@@ -69,6 +74,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var message by mutableStateOf<String?>(null)
     var autoCheck by mutableStateOf(settings.autoCheck); private set
 
+    var useAdb by mutableStateOf(settings.useAdb); private set
+    var adbPaired by mutableStateOf(settings.adbPaired); private set
+    var adbStatus by mutableStateOf<String?>(null); private set
+    var adbBusy by mutableStateOf(false); private set
+
     var connectionResult by mutableStateOf<String?>(null); private set
     var testing by mutableStateOf(false); private set
 
@@ -87,6 +97,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         refreshInstalled()
         refresh()
         viewModelScope.launch { InstallEvents.results.collect { refreshInstalled() } }
+        viewModelScope.launch {
+            AdbEvents.pairing.collect { r ->
+                adbPaired = r.success
+                settings.adbPaired = r.success
+                adbStatus = if (r.success) "Paired ✓ — tap “Test connection” to verify." else "Pairing failed: ${r.error ?: "wrong code?"}"
+            }
+        }
     }
 
     // ---- catalog / installed state -----------------------------------------------------------
@@ -134,7 +151,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val queue = updates
         viewModelScope.launch {
             for ((app, version) in queue) {
-                if (!ApkInstaller.canInstall(ctx)) break
+                if (!useAdb && !ApkInstaller.canInstall(ctx)) break
                 installInternal(app, version)
             }
         }
@@ -142,7 +159,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun installInternal(app: CatalogApp, version: AppVersion): Boolean {
         val pkg = app.packageName
-        if (!ApkInstaller.canInstall(ctx)) {
+        if (!useAdb && !ApkInstaller.canInstall(ctx)) {
             message = "Allow App Drawer to install apps, then try again"
             ApkInstaller.openUnknownSourcesSettings(ctx)
             return false
@@ -158,7 +175,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 throw IllegalStateException("Downloaded file is corrupted (checksum mismatch)")
             }
             busy[pkg] = Busy("Installing…")
-            val result = ApkInstaller.installAndAwait(ctx, file, pkg)
+            val result = installWithPreferredMethod(app, file)
             if (!result.success) message = "${app.name}: ${result.message ?: "install failed"}"
             refreshInstalled()
             result.success
@@ -170,6 +187,76 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } finally {
             file.delete()
             busy.remove(pkg)
+        }
+    }
+
+    /** Wireless ADB when enabled (silent); falls back to the system installer if ADB isn't reachable. */
+    private suspend fun installWithPreferredMethod(app: CatalogApp, file: File): com.appdrawer.install.InstallResult {
+        val pkg = app.packageName
+        if (useAdb) {
+            try {
+                return AdbInstaller.install(ctx, file, pkg)
+            } catch (e: AdbUnavailableException) {
+                message = "Wireless ADB unavailable (${e.message}). Using the normal installer."
+            }
+            if (!ApkInstaller.canInstall(ctx)) {
+                ApkInstaller.openUnknownSourcesSettings(ctx)
+                return com.appdrawer.install.InstallResult(pkg, false, "Allow App Drawer to install apps, then try again")
+            }
+        }
+        return ApkInstaller.installAndAwait(ctx, file, pkg)
+    }
+
+    // ---- wireless ADB ------------------------------------------------------------------------
+
+    val adbSupported get() = AdbManager.isSupported
+
+    fun updateUseAdb(enabled: Boolean) {
+        useAdb = enabled
+        settings.useAdb = enabled
+    }
+
+    /** Starts the notification flow that takes the 6-digit code without leaving Developer options. */
+    fun startPairingNotification() {
+        adbStatus = "Open Developer options > Wireless debugging > Pair device with pairing code, then enter the code in the notification."
+        PairingService.start(ctx)
+    }
+
+    /** Pairing with an explicit port + code (e.g. when using split-screen). */
+    fun pairManually(port: Int, code: String) {
+        viewModelScope.launch {
+            adbBusy = true
+            try {
+                AdbInstaller.pair(ctx, "127.0.0.1", port, code)
+                adbPaired = true
+                settings.adbPaired = true
+                adbStatus = "Paired ✓ — tap “Test connection” to verify."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                adbStatus = "Pairing failed: ${e.message ?: e}"
+            } finally {
+                adbBusy = false
+            }
+        }
+    }
+
+    fun testAdb() {
+        viewModelScope.launch {
+            adbBusy = true
+            adbStatus = "Connecting…"
+            try {
+                AdbInstaller.connect(ctx)
+                adbStatus = "Connected to Wireless debugging ✓ — silent installs are ready."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AdbUnavailableException) {
+                adbStatus = e.message
+            } catch (e: Exception) {
+                adbStatus = "Failed: ${e.message ?: e}"
+            } finally {
+                adbBusy = false
+            }
         }
     }
 

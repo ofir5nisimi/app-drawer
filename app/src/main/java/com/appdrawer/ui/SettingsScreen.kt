@@ -87,6 +87,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 })
             }
 
+            if (vm.adbSupported) AdbSection(vm)
+
             Text("Installing", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
             val allowed = ApkInstaller.canInstall(ctx)
             Text(
@@ -97,5 +99,49 @@ fun SettingsScreen(vm: AppViewModel) {
 
             Text("App Drawer ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
         }
+    }
+}
+
+@Composable
+private fun AdbSection(vm: AppViewModel) {
+    var port by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+        Text("Wireless ADB (silent installs)", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Install with Wireless ADB")
+                Text(
+                    "No confirm dialog. Falls back to the normal installer if ADB isn't reachable.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = vm.useAdb, onCheckedChange = vm::updateUseAdb)
+        }
+        Text(
+            "One-time setup: turn on Developer options > Wireless debugging (Wi-Fi required), tap “Pair device with pairing code”, then use one of the options below.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = vm::startPairingNotification) { Text("Pair via notification") }
+            OutlinedButton(enabled = !vm.adbBusy, onClick = vm::testAdb) { Text("Test connection") }
+        }
+        Text("Or, in split-screen, enter the pairing port and code shown on that dialog:", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                port, { port = it.filter(Char::isDigit) }, label = { Text("Port") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Code") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+            )
+        }
+        OutlinedButton(
+            enabled = !vm.adbBusy && port.isNotEmpty() && code.length == 6,
+            onClick = { vm.pairManually(port.toInt(), code) },
+        ) { Text(if (vm.adbBusy) "Working…" else "Pair") }
+        vm.adbStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (vm.adbPaired) Text("This device is paired.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
