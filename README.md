@@ -1,0 +1,79 @@
+# App Drawer
+
+A personal app store for the Android apps **you** build. Upload an APK from your phone, and App Drawer
+tracks versions, shows "update available", and installs/updates your apps — all from one place.
+
+- **Native Kotlin + Jetpack Compose** (Material 3, dynamic colors, light/dark).
+- **No server.** A GitHub repo is the backend: `catalog.json` holds metadata, and every app version is a
+  GitHub Release whose asset is the APK (versions = git tags). Works with **private** repos.
+- **Install & update** through Android's `PackageInstaller` (SHA-256 verified downloads, progress, "Update all").
+- **Background update check** (~every 6 h) with a notification.
+- **Manage from the app**: upload new apps/versions, edit details, delete versions, remove apps.
+
+## Screens
+
+| Tab | What it does |
+| --- | --- |
+| Home | Catalog connection status, "Upload app or new version", your apps at a glance |
+| Apps | Everything in the catalog with Install / Update / Open; search |
+| Updates | Apps with a newer version than the installed one, **Update all**, up-to-date list |
+| Settings | Catalog repo + GitHub token, background checks, install permission |
+| App detail | Version history with changelogs, install a specific version, uninstall, edit/delete |
+
+## One-time setup
+
+1. **Create the catalog repo** on GitHub, e.g. `app-drawer-catalog` (private is fine). Tick *Add a README*
+   so it has a `main` branch. App Drawer creates `catalog.json` itself.
+2. **Create a fine-grained personal access token** (GitHub > Settings > Developer settings): limit it to the
+   catalog repo, permission **Contents: Read and write**. (Read-only is enough on a device that only installs.)
+3. **Build & install App Drawer**: push this repo, let the `Build` workflow run (or tag `v0.1.0`), download the
+   APK from the run's artifacts / the release, and install it. Allow "install unknown apps" when asked.
+4. Open **Settings**, enter owner / repo / token, tap **Save & connect**.
+5. **Home > Upload app or new version**, pick an APK, add a description/changelog, **Publish**.
+
+From then on: build a new version of any of your apps (higher `versionCode`), upload it from the phone, and
+every device with App Drawer sees the update.
+
+### Keep App Drawer itself updatable
+
+Android only upgrades an app if the new APK is signed with the **same key**. Run
+`scripts/make-keystore.sh` once, store the four values it prints as repository secrets
+(`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), and back up the `.jks`.
+You can then upload App Drawer's own APK into the catalog and it will update itself like any other app.
+The same rule applies to your own apps: always sign them with a consistent key.
+
+## Catalog format (`catalog.json`)
+
+```json
+{
+  "schema": 1,
+  "apps": [{
+    "packageName": "com.example.game",
+    "name": "My Game", "description": "…", "category": "Games",
+    "iconPng": "<base64 96px png extracted from the APK>",
+    "versions": [{
+      "versionName": "1.2.0", "versionCode": 12,
+      "tag": "com.example.game-v1.2.0", "releaseId": 1, "assetId": 2,
+      "assetName": "My_Game-1.2.0.apk", "size": 12345678,
+      "sha256": "…", "changelog": "…", "publishedAt": "2026-12-08T10:00:00Z"
+    }]
+  }]
+}
+```
+
+## Build locally
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk   # platforms;android-35, build-tools;35.0.0
+./gradlew assembleDebug                    # app/build/outputs/apk/debug/
+```
+
+## Notes & limits
+
+- Standard installs show Android's confirm dialog once per install/update. Silent installs (Shizuku /
+  Wireless ADB) are a planned second phase.
+- Android doesn't allow installing an *older* versionCode over a newer one, so old versions can be browsed
+  but only newer ones can be installed.
+- Single `.apk` files only for now (no `.apks`/`.xapk` bundles).
+- The GitHub token is kept in app-private storage (backups are disabled). Use a repo-scoped token.
+- `catalog.json` is read through the GitHub Contents API (1 MB limit ≈ 100+ apps with icons).

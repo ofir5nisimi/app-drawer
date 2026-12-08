@@ -1,0 +1,36 @@
+package com.appdrawer.data
+
+import android.content.Context
+
+/** Small SharedPreferences wrapper (app-private storage; backups are disabled in the manifest). */
+class AppSettings(context: Context) {
+    private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var config: RepoConfig
+        get() {
+            val d = RepoConfig()
+            return RepoConfig(
+                owner = sp.getString("owner", d.owner).orEmpty(),
+                repo = sp.getString("repo", d.repo).orEmpty(),
+                branch = sp.getString("branch", d.branch).orEmpty().ifBlank { d.branch },
+                token = sp.getString("token", "").orEmpty(),
+            )
+        }
+        set(v) {
+            sp.edit()
+                .putString("owner", v.owner.trim())
+                .putString("repo", v.repo.trim())
+                .putString("branch", v.branch.trim())
+                .putString("token", v.token.trim())
+                .apply()
+        }
+
+    var autoCheck: Boolean
+        get() = sp.getBoolean("autoCheck", true)
+        set(v) = sp.edit().putBoolean("autoCheck", v).apply()
+
+    /** Signature of the last update set we notified about, to avoid repeating notifications. */
+    var lastNotified: String
+        get() = sp.getString("lastNotified", "").orEmpty()
+        set(v) = sp.edit().putString("lastNotified", v).apply()
+}

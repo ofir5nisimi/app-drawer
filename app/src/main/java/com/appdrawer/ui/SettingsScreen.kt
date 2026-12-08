@@ -1,0 +1,101 @@
+package com.appdrawer.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.appdrawer.BuildConfig
+import com.appdrawer.data.RepoConfig
+import com.appdrawer.install.ApkInstaller
+
+@Composable
+fun SettingsScreen(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    var owner by remember { mutableStateOf(vm.config.owner) }
+    var repo by remember { mutableStateOf(vm.config.repo) }
+    var branch by remember { mutableStateOf(vm.config.branch) }
+    var token by remember { mutableStateOf(vm.config.token) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        ScreenHeader("Settings", false, null)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Catalog repository", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "A GitHub repo that stores catalog.json and one release per app version. Create it once (with a README) and point App Drawer at it.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(owner, { owner = it }, label = { Text("Owner") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(repo, { repo = it }, label = { Text("Repository") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                token, { token = it }, label = { Text("GitHub token") }, singleLine = true,
+                supportingText = { Text("Fine-grained token, Contents: read & write on the catalog repo. Needed to upload and for private repos.") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !vm.testing,
+                    onClick = {
+                        vm.saveConfig(RepoConfig(owner, repo, branch.ifBlank { "main" }, token))
+                        vm.testConnection()
+                    },
+                ) { Text(if (vm.testing) "Connecting…" else "Save & connect") }
+            }
+            vm.connectionResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Updates", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Check for updates in the background")
+                    Text("Every ~6 hours, with a notification", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = vm.autoCheck, onCheckedChange = {
+                    vm.updateAutoCheck(it)
+                    if (it && Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
+            }
+
+            Text("Installing", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+            val allowed = ApkInstaller.canInstall(ctx)
+            Text(
+                if (allowed) "App Drawer is allowed to install apps ✓" else "App Drawer is not yet allowed to install apps",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (!allowed) OutlinedButton(onClick = { ApkInstaller.openUnknownSourcesSettings(ctx) }) { Text("Open install permission") }
+
+            Text("App Drawer ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+        }
+    }
+}
