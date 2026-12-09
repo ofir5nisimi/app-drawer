@@ -19,29 +19,47 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Android only keeps the "Pair with code" port alive while its dialog is on screen, so the usual trick is
- * to let the user type the 6-digit code into a notification instead (no need to leave Developer options).
- * This service finds the pairing port via mDNS and waits for the code from that notification.
+ * Android closes the "Pair with code" dialog (and its port) the moment you leave it, so the code has to be
+ * typed somewhere that doesn't navigate away: a notification. This foreground service finds the pairing port
+ * via mDNS, shows a notification with an inline text box, and pairs when the code arrives.
  */
 class PairingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mdns: AdbMdns? = null
     @Volatile private var host: String? = null
     @Volatile private var port: Int = -1
+    @Volatile private var pairing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        createChannel()
-        val code = intent?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence(KEY_CODE)?.toString() }
-        if (code == null) {
-            startForegroundCompat(buildNotification("Looking for the pairing service…", askCode = true))
-            startDiscovery()
-        } else {
-            handleCode(code.trim())
+        try {
+            createChannel()
+            if (intent?.action == ACTION_STOP) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            val code = intent?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence(KEY_CODE)?.toString() }
+            if (code == null) {
+                startForegroundCompat(notification(STEPS, askCode = true))
+                startDiscovery()
+                scope.launch {
+                    delay(TIMEOUT_MS)
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            } else {
+                // Typing in the notification delivers the code here, to the already-running service.
+                if (!pairing) handleCode(code.filter(Char::isDigit))
+            }
+        } catch (e: Exception) {
+            AdbEvents.paired(false, e.message ?: e.toString())
+            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -51,48 +69,68 @@ class PairingService : Service() {
         mdns = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { address, p ->
             host = address?.hostAddress
             port = if (address != null) p else -1
-            if (address != null) update("Pairing service found. Enter the 6-digit code.", askCode = true)
+            if (!pairing) {
+                update(
+                    if (address != null) "Pairing service found ✓ Pull down and type the 6-digit code here."
+                    else STEPS,
+                    askCode = true,
+                )
+            }
         }.also { it.start() }
     }
 
     private fun handleCode(code: String) {
         val h = host
         val p = port
-        if (h == null || p < 0) {
-            update("Pairing service not found. Keep the \"Pair with pairing code\" dialog open and try again.", askCode = true)
+        if (code.length != 6) {
+            update("The code has 6 digits. Try again.", askCode = true)
             return
         }
+        if (h == null || p < 0) {
+            update("Pairing service not found. Tap “Pair device with pairing code” and keep that dialog open, then type the code again.", askCode = true)
+            return
+        }
+        pairing = true
         update("Pairing…", askCode = false)
         scope.launch {
             val result = runCatching { AdbInstaller.pair(applicationContext, h, p, code) }
             val ok = result.isSuccess
             AdbEvents.paired(ok, result.exceptionOrNull()?.message)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            nm().notify(
-                RESULT_ID,
-                baseBuilder(if (ok) "Paired with Wireless debugging ✓" else "Pairing failed")
-                    .setContentText(if (ok) "App Drawer can now install apps silently." else (result.exceptionOrNull()?.message ?: "Wrong code or the dialog was closed."))
-                    .setAutoCancel(true).build(),
-            )
-            stopSelf()
+            pairing = false
+            if (ok) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                nm().notify(
+                    RESULT_ID,
+                    base("Paired with Wireless debugging ✓")
+                        .setContentText("App Drawer can now install apps silently.")
+                        .setAutoCancel(true).build(),
+                )
+                stopSelf()
+            } else {
+                update("Pairing failed (${result.exceptionOrNull()?.message ?: "wrong code?"}). Type the code again.", askCode = true)
+            }
         }
     }
 
     private fun update(text: String, askCode: Boolean) {
-        nm().notify(ID, buildNotification(text, askCode))
+        nm().notify(ID, notification(text, askCode))
     }
 
-    private fun baseBuilder(title: String): NotificationCompat.Builder {
+    private fun base(title: String): NotificationCompat.Builder {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_update)
             .setContentTitle(title)
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
     }
 
-    private fun buildNotification(text: String, askCode: Boolean): Notification {
-        val builder = baseBuilder("Wireless ADB pairing").setContentText(text).setOngoing(true)
+    private fun notification(text: String, askCode: Boolean): Notification {
+        val builder = base("Wireless ADB pairing")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setOngoing(true)
         if (askCode) {
             val input = androidx.core.app.RemoteInput.Builder(KEY_CODE).setLabel("6-digit pairing code").build()
             val reply = PendingIntent.getService(
@@ -101,6 +139,12 @@ class PairingService : Service() {
             )
             builder.addAction(NotificationCompat.Action.Builder(0, "Enter code", reply).addRemoteInput(input).build())
         }
+        val settings = PendingIntent.getActivity(this, 2, AdbSettings.intent(), PendingIntent.FLAG_IMMUTABLE)
+        builder.addAction(0, "Open settings", settings)
+        val stop = PendingIntent.getService(
+            this, 3, Intent(this, PairingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
+        )
+        builder.addAction(0, "Cancel", stop)
         return builder.build()
     }
 
@@ -115,7 +159,9 @@ class PairingService : Service() {
     private fun nm() = getSystemService(NotificationManager::class.java)
 
     private fun createChannel() {
-        nm().createNotificationChannel(NotificationChannel(CHANNEL_ID, "Wireless ADB pairing", NotificationManager.IMPORTANCE_HIGH))
+        nm().createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Wireless ADB pairing", NotificationManager.IMPORTANCE_HIGH),
+        )
     }
 
     override fun onDestroy() {
@@ -127,8 +173,12 @@ class PairingService : Service() {
     companion object {
         private const val CHANNEL_ID = "adb_pairing"
         private const val KEY_CODE = "pairing_code"
+        private const val ACTION_STOP = "com.appdrawer.PAIRING_STOP"
         private const val ID = 2
         private const val RESULT_ID = 3
+        private const val TIMEOUT_MS = 5 * 60 * 1000L
+        private const val STEPS =
+            "1) In Wireless debugging tap “Pair device with pairing code”.\n2) Pull this notification down, tap “Enter code” and type the 6 digits."
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, PairingService::class.java))

@@ -62,6 +62,7 @@ fun MainScreen(vm: AppViewModel, initialTab: Tab) {
     val detailApp = detailPkg?.let { pkg -> vm.catalog?.apps?.find { it.packageName == pkg } }
     val overlay = showUpload || detailApp != null
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalInstalledVersions provides vm.installed) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
@@ -95,5 +96,6 @@ fun MainScreen(vm: AppViewModel, initialTab: Tab) {
                 }
             }
         }
+    }
     }
 }

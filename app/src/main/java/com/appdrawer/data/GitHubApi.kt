@@ -96,8 +96,15 @@ class GitHubApi(private val config: () -> RepoConfig) {
                     val o = AppJson.parseToJsonElement(r.body!!.string()).jsonObject
                     val sha = o.getValue("sha").jsonPrimitive.content
                     val raw = o["content"]?.jsonPrimitive?.content.orEmpty()
-                    if (raw.isBlank()) throw GitHubException("catalog.json is too large for the Contents API (>1 MB)")
-                    val text = String(Base64.getMimeDecoder().decode(raw), Charsets.UTF_8)
+                    val text = if (raw.isNotBlank()) {
+                        String(Base64.getMimeDecoder().decode(raw), Charsets.UTF_8)
+                    } else {
+                        // Files over 1 MB come back without inline content; ask for the raw bytes instead (up to 100 MB).
+                        client.newCall(request(url, "application/vnd.github.raw+json").build()).execute().use { rr ->
+                            if (!rr.isSuccessful) throw failure(rr)
+                            rr.body!!.string()
+                        }
+                    }
                     CatalogFile(AppJson.decodeFromString<Catalog>(text), sha)
                 }
             }

@@ -216,10 +216,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settings.useAdb = enabled
     }
 
-    /** Starts the notification flow that takes the 6-digit code without leaving Developer options. */
-    fun startPairingNotification() {
-        adbStatus = "Open Developer options > Wireless debugging > Pair device with pairing code, then enter the code in the notification."
-        PairingService.start(ctx)
+    /**
+     * Starts the pairing notification (where the 6-digit code is typed) and opens the Wireless debugging screen
+     * (where the code is shown). Needs notifications to be allowed, otherwise the notification is invisible.
+     */
+    fun startPairing() {
+        if (!androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
+            adbStatus = "Notifications are blocked for App Drawer. Allow them, then tap “Pair via notification” again."
+            runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            return
+        }
+        try {
+            PairingService.start(ctx)
+        } catch (e: Exception) {
+            adbStatus = "Couldn't start pairing: ${e.message ?: e}"
+            return
+        }
+        adbStatus = "Tap “Pair device with pairing code”, then pull down the App Drawer notification and tap “Enter code”."
+        if (!com.appdrawer.adb.AdbSettings.open(ctx)) {
+            adbStatus = "Open Settings > Developer options > Wireless debugging > Pair device with pairing code, then use the notification."
+        }
     }
 
     /** Pairing with an explicit port + code (e.g. when using split-screen). */
@@ -345,7 +367,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ai.sourceDir = dest.absolutePath
         ai.publicSourceDir = dest.absolutePath
         val icon = runCatching {
-            val bmp = ai.loadIcon(pm).toBitmap(96, 96)
+            val bmp = ai.loadIcon(pm).toBitmap(192, 192)
             ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         }.getOrNull()
         return PickedApk(

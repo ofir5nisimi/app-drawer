@@ -106,6 +106,8 @@ fun SettingsScreen(vm: AppViewModel) {
 private fun AdbSection(vm: AppViewModel) {
     var port by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    // Android 13+ keeps notifications off until asked; without them the pairing notification is invisible.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.startPairing() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
         Text("Wireless ADB (silent installs)", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -119,11 +121,14 @@ private fun AdbSection(vm: AppViewModel) {
             Switch(checked = vm.useAdb, onCheckedChange = vm::updateUseAdb)
         }
         Text(
-            "One-time setup: turn on Developer options > Wireless debugging (Wi-Fi required), tap “Pair device with pairing code”, then use one of the options below.",
+            "One-time setup: turn on Developer options > Wireless debugging (Wi-Fi required), tap “Pair device with pairing code”, then use one of the options below. “Pair via notification” opens that settings screen for you and shows a notification where you type the code.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = vm::startPairingNotification) { Text("Pair via notification") }
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else vm.startPairing()
+            }) { Text("Pair via notification") }
             OutlinedButton(enabled = !vm.adbBusy, onClick = vm::testAdb) { Text("Test connection") }
         }
         Text("Or, in split-screen, enter the pairing port and code shown on that dialog:", style = MaterialTheme.typography.bodySmall)

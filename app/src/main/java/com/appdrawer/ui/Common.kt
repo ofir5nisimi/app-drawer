@@ -4,6 +4,10 @@ import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,25 +43,35 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.appdrawer.data.CatalogApp
 
+/** versionCode per installed catalog package; lets icons switch to the crisp on-device icon once installed. */
+val LocalInstalledVersions = compositionLocalOf<Map<String, Long>> { emptyMap() }
+
 @Composable
 fun AppIcon(app: CatalogApp, modifier: Modifier = Modifier, size: Dp = 52.dp) {
-    val bmp = remember(app.iconPng) {
-        app.iconPng?.let {
+    val ctx = LocalContext.current
+    val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(48)
+    val installed = LocalInstalledVersions.current[app.packageName]
+    val bmp = remember(app.packageName, app.iconPng, installed, px) {
+        // Prefer the real launcher icon when the app is installed (full resolution), else the catalog copy.
+        val local = if (installed != null) {
+            runCatching { ctx.packageManager.getApplicationIcon(app.packageName).toBitmap(px, px).asImageBitmap() }.getOrNull()
+        } else null
+        local ?: app.iconPng?.let {
             runCatching {
                 val bytes = Base64.decode(it, Base64.DEFAULT)
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
             }.getOrNull()
         }
     }
-    Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.28f))
-            .then(if (bmp == null) Modifier else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (bmp != null) {
-            Image(bmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+            Image(bmp, contentDescription = null, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
         } else {
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxSize()) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(size * 0.28f),
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(app.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge)
                 }

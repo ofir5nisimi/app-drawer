@@ -76,7 +76,7 @@ fun UploadScreen(vm: AppViewModel, onBack: () -> Unit) {
                 val latest = existing?.latest
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (icon != null) Image(icon, null, Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
+                    if (icon != null) Image(icon, null, Modifier.size(64.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
                     Column {
                         Text(picked.label, style = MaterialTheme.typography.titleMedium)
                         Text(picked.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
