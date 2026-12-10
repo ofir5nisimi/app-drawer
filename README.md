@@ -68,6 +68,24 @@ export ANDROID_HOME=/path/to/android-sdk   # platforms;android-35, build-tools;3
 ./gradlew assembleDebug                    # app/build/outputs/apk/debug/
 ```
 
+## Auto-publish from CI (no manual upload)
+
+`publish-apk/` is a reusable GitHub Action. Add a step to any of your app repos and every tagged release shows up in
+App Drawer by itself (release + `catalog.json` entry, same format the app writes):
+
+```yaml
+- uses: ofir5nisimi/app-drawer/publish-apk@main
+  with:
+    apk: app/build/outputs/apk/release/app-release.apk
+    catalog-repo: ofir5nisimi/app-drawer-catalog
+    catalog-token: ${{ secrets.CATALOG_TOKEN }}   # fine-grained token: Contents read/write on the catalog repo
+    changelog: "What's new"
+    name: My App            # optional; only used the first time
+```
+
+It rejects a `versionCode` that is already published and deletes the half-created release if an upload fails.
+Every app must be signed with the same key on every release, or Android will refuse the update.
+
 ## Silent installs with Wireless debugging (Android 11+)
 
 App Drawer embeds an ADB client ([libadb-android](https://github.com/MuntashirAkon/libadb-android)) and talks to

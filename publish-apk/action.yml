@@ -1,0 +1,52 @@
+name: Publish APK to App Drawer
+description: >
+  Publishes a signed APK as a new version in your App Drawer catalog (a GitHub release in the catalog repo
+  plus an entry in catalog.json), so every device with App Drawer sees the update.
+
+inputs:
+  apk:
+    description: Path to the signed release APK
+    required: true
+  catalog-repo:
+    description: "Catalog repository, e.g. ofir5nisimi/app-drawer-catalog"
+    required: true
+  catalog-token:
+    description: Token with Contents read/write on the catalog repo (store it as a secret)
+    required: true
+  catalog-branch:
+    description: Branch that holds catalog.json
+    default: main
+  changelog:
+    description: "What's new in this version"
+    default: ""
+  name:
+    description: Display name (defaults to the existing catalog name, else the APK label)
+    default: ""
+  description:
+    description: Short description (only used when the app is new to the catalog)
+    default: ""
+  category:
+    description: Category (only used when the app is new to the catalog)
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install Pillow (icon resizing)
+      shell: bash
+      run: pip install --quiet pillow
+    - name: Publish
+      shell: bash
+      env:
+        APK_PATH: ${{ inputs.apk }}
+        CATALOG_REPO: ${{ inputs.catalog-repo }}
+        CATALOG_TOKEN: ${{ inputs.catalog-token }}
+        CATALOG_BRANCH: ${{ inputs.catalog-branch }}
+        CHANGELOG: ${{ inputs.changelog }}
+        APP_NAME: ${{ inputs.name }}
+        APP_DESCRIPTION: ${{ inputs.description }}
+        APP_CATEGORY: ${{ inputs.category }}
+      run: python "${{ github.action_path }}/publish.py"
