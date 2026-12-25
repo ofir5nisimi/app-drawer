@@ -31,12 +31,29 @@ data class RepoInfo(val canPush: Boolean, val defaultBranch: String)
 data class ReleaseRef(val id: Long, val tag: String)
 data class AssetRef(val id: Long, val name: String, val size: Long)
 
+private fun java.io.InputStream.readNBytesCompat(limit: Long): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    var total = 0L
+    while (total < limit) {
+        val n = read(buf, 0, minOf(buf.size.toLong(), limit - total).toInt())
+        if (n < 0) break
+        out.write(buf, 0, n)
+        total += n
+    }
+    return out.toByteArray()
+}
+
 /**
  * Talks to the GitHub REST API. The catalog repo holds `catalog.json` (metadata) and one GitHub
  * Release per app version (the APK is the release asset), so versions are tracked by git tags.
  * Works with private repos when a token with Contents read/write access is configured.
  */
-class GitHubApi(private val config: () -> RepoConfig) {
+class GitHubApi(
+    private val config: () -> RepoConfig,
+    private val apiBase: String = "https://api.github.com",
+    private val uploadsBase: String = "https://uploads.github.com",
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -44,14 +61,18 @@ class GitHubApi(private val config: () -> RepoConfig) {
         .build()
 
     private val cfg get() = config()
-    private val base get() = "https://api.github.com/repos/${cfg.owner}/${cfg.repo}"
+    private val base get() = "$apiBase/repos/${cfg.owner}/${cfg.repo}"
     private val jsonType: MediaType = "application/json".toMediaType()
 
-    private fun request(url: String, accept: String = "application/vnd.github+json"): Request.Builder =
+    private fun request(
+        url: String,
+        accept: String = "application/vnd.github+json",
+        token: String = cfg.token,
+    ): Request.Builder =
         Request.Builder().url(url)
             .header("Accept", accept)
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .apply { if (cfg.hasToken) header("Authorization", "Bearer ${cfg.token.trim()}") }
+            .apply { if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}") }
 
     private fun failure(r: Response): GitHubException {
         val msg = runCatching {
@@ -173,7 +194,7 @@ class GitHubApi(private val config: () -> RepoConfig) {
     }
 
     suspend fun uploadAsset(releaseId: Long, fileName: String, file: File, onProgress: (Float) -> Unit): AssetRef = io {
-        val url = "https://uploads.github.com/repos/${cfg.owner}/${cfg.repo}/releases/$releaseId/assets".toHttpUrl()
+        val url = "$uploadsBase/repos/${cfg.owner}/${cfg.repo}/releases/$releaseId/assets".toHttpUrl()
             .newBuilder().addQueryParameter("name", fileName).build()
         val body = ProgressBody(file, "application/vnd.android.package-archive".toMediaType(), onProgress)
         val req = request(url.toString()).post(body).build()
@@ -192,11 +213,12 @@ class GitHubApi(private val config: () -> RepoConfig) {
         client.newCall(request("$base/git/refs/tags/$tag").delete().build()).execute().use { /* best effort */ }
     }
 
-    suspend fun downloadAsset(assetId: Long, dest: File, onProgress: (Float) -> Unit) = io {
+    /** Downloads a release asset. [repo] is "owner/name"; empty means the catalog repository. */
+    suspend fun downloadAsset(repo: String, assetId: Long, dest: File, onProgress: (Float) -> Unit) = io {
         dest.parentFile?.mkdirs()
         // The API answers with a redirect to a pre-signed URL; OkHttp drops the Authorization
         // header on that cross-host redirect, which is exactly what the storage backend needs.
-        val req = request("$base/releases/assets/$assetId", "application/octet-stream").build()
+        val req = assetRequest(repo, assetId).build()
         client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw failure(r)
             val body = r.body ?: throw GitHubException("Empty download response")
@@ -221,6 +243,55 @@ class GitHubApi(private val config: () -> RepoConfig) {
                     }
                 }
             }
+        }
+    }
+
+    private fun assetRequest(repo: String, assetId: Long): Request.Builder =
+        if (repo.isEmpty()) request("$base/releases/assets/$assetId", "application/octet-stream")
+        else request("$apiBase/repos/$repo/releases/assets/$assetId", "application/octet-stream", cfg.effectiveScanToken)
+
+    /** Small text asset (e.g. app-drawer.json) from a release; capped so a mislabeled big file can't hurt. */
+    suspend fun downloadText(repo: String, assetId: Long, maxBytes: Long = 2_000_000): String = io {
+        client.newCall(assetRequest(repo, assetId).build()).execute().use { r ->
+            if (!r.isSuccessful) throw failure(r)
+            val body = r.body ?: throw GitHubException("Empty download response")
+            val bytes = body.byteStream().use { it.readNBytesCompat(maxBytes + 1) }
+            if (bytes.size > maxBytes) throw GitHubException("Metadata file too large")
+            String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    // ---- discovery ------------------------------------------------------------------------
+
+    /**
+     * Repositories to scan. With a token: every repo the token can see that [owner] owns (private ones included).
+     * Without one: [owner]'s public repos.
+     */
+    suspend fun listOwnerRepos(owner: String): List<RepoSummary> = io {
+        val token = cfg.effectiveScanToken
+        val out = mutableListOf<RepoSummary>()
+        var page = 1
+        while (page <= 10) {
+            val url = if (token.isNotBlank()) "$apiBase/user/repos?affiliation=owner&per_page=100&page=$page"
+            else "$apiBase/users/$owner/repos?type=owner&per_page=100&page=$page"
+            val batch = client.newCall(request(url, token = token).build()).execute().use { r ->
+                if (!r.isSuccessful) throw failure(r)
+                parseRepos(r.body!!.string())
+            }
+            out += batch.filter { it.fullName.substringBefore('/').equals(owner, ignoreCase = true) }
+            if (batch.size < 100) break
+            page++
+        }
+        out
+    }
+
+    /** The newest releases of a repo (drafts included in the API only for writers; filtered by the caller). */
+    suspend fun listReleases(repo: String, perPage: Int = 15): List<ReleaseInfo> = io {
+        val url = "$apiBase/repos/$repo/releases?per_page=$perPage"
+        client.newCall(request(url, token = cfg.effectiveScanToken).build()).execute().use { r ->
+            if (r.code == 404) return@use emptyList()
+            if (!r.isSuccessful) throw failure(r)
+            parseReleases(r.body!!.string())
         }
     }
 

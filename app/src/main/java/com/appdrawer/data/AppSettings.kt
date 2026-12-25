@@ -14,6 +14,8 @@ class AppSettings(context: Context) {
                 repo = sp.getString("repo", d.repo).orEmpty(),
                 branch = sp.getString("branch", d.branch).orEmpty().ifBlank { d.branch },
                 token = sp.getString("token", "").orEmpty(),
+                scanToken = sp.getString("scanToken", "").orEmpty(),
+                scanRepos = sp.getBoolean("scanRepos", d.scanRepos),
             )
         }
         set(v) {
@@ -22,6 +24,8 @@ class AppSettings(context: Context) {
                 .putString("repo", v.repo.trim())
                 .putString("branch", v.branch.trim())
                 .putString("token", v.token.trim())
+                .putString("scanToken", v.scanToken.trim())
+                .putBoolean("scanRepos", v.scanRepos)
                 .apply()
         }
 
@@ -37,6 +41,11 @@ class AppSettings(context: Context) {
     var adbPaired: Boolean
         get() = sp.getBoolean("adbPaired", false)
         set(v) = sp.edit().putBoolean("adbPaired", v).apply()
+
+    /** Package names the user chose to hide from the app list. */
+    var hiddenApps: Set<String>
+        get() = sp.getStringSet("hiddenApps", emptySet()).orEmpty().toSet()
+        set(v) = sp.edit().putStringSet("hiddenApps", v.toSet()).apply()
 
     /** Signature of the last update set we notified about, to avoid repeating notifications. */
     var lastNotified: String

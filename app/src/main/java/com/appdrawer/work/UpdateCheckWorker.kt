@@ -22,9 +22,9 @@ import com.appdrawer.MainActivity
 import com.appdrawer.R
 import com.appdrawer.data.AppSettings
 import com.appdrawer.data.GitHubApi
+import com.appdrawer.data.combineSources
 import com.appdrawer.data.computeUpdates
 import com.appdrawer.install.ApkInstaller
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Periodically compares the catalog with what's installed and posts one "updates available" notification. */
@@ -32,14 +32,16 @@ class UpdateCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val settings = AppSettings(applicationContext)
         val config = settings.config
-        if (!config.isConfigured) return Result.success()
-        val catalog = try {
-            GitHubApi { config }.fetchCatalog().catalog
-        } catch (_: IOException) {
-            return Result.retry()
-        } catch (_: Exception) {
-            return Result.success() // auth/config problems: nothing a retry would fix
-        }
+        if (!config.isConfigured && !config.scanRepos) return Result.success()
+        val ctx = applicationContext
+        val r = AppLoader.load(ctx, config, GitHubApi({ config }))
+        if (r.offline) return Result.retry()
+        // Use the freshest copy of each source; fall back to the last good one for a source that failed.
+        val catalog = combineSources(
+            r.catalog ?: AppLoader.cachedCatalog(ctx),
+            r.discovered ?: AppLoader.cachedDiscovered(ctx),
+            settings.hiddenApps,
+        )
         val installed = ApkInstaller.installedVersions(applicationContext, catalog.apps.map { it.packageName })
         val updates = computeUpdates(catalog, installed)
         if (updates.isEmpty()) {

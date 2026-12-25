@@ -77,4 +77,5 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81") // self-signed cert for our ADB key
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

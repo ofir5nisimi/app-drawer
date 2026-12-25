@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,24 +41,51 @@ fun SettingsScreen(vm: AppViewModel) {
     var repo by remember { mutableStateOf(vm.config.repo) }
     var branch by remember { mutableStateOf(vm.config.branch) }
     var token by remember { mutableStateOf(vm.config.token) }
+    var scanToken by remember { mutableStateOf(vm.config.scanToken) }
+    var scanRepos by remember { mutableStateOf(vm.config.scanRepos) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     Column(Modifier.verticalScroll(rememberScrollState())) {
         ScreenHeader("Settings", false, null)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Catalog repository", style = MaterialTheme.typography.titleMedium)
+            Text("Your GitHub", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(owner, { owner = it }, label = { Text("GitHub account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Find apps in my repositories")
+                    Text(
+                        "Every repository with a GitHub Release that has an .apk shows up here automatically, with its new versions.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = scanRepos, onCheckedChange = { scanRepos = it })
+            }
+            if (scanRepos) {
+                OutlinedTextField(
+                    scanToken, { scanToken = it }, label = { Text("Read-only token (all repositories)") }, singleLine = true,
+                    supportingText = { Text("Fine-grained token: All repositories, Contents: Read-only. Needed for private repos. Empty = use the catalog token.") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                vm.scanSummary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                vm.scanWarnings.take(5).forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+
+            Text("Catalog repository", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             Text(
-                "A GitHub repo that stores catalog.json and one release per app version. Create it once (with a README) and point App Drawer at it.",
+                "Where APKs you upload from this phone are stored (catalog.json + one release per version).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(owner, { owner = it }, label = { Text("Owner") }, singleLine = true, modifier = Modifier.weight(1f))
                 OutlinedTextField(repo, { repo = it }, label = { Text("Repository") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true, modifier = Modifier.weight(1f))
             }
-            OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
-                token, { token = it }, label = { Text("GitHub token") }, singleLine = true,
-                supportingText = { Text("Fine-grained token, Contents: read & write on the catalog repo. Needed to upload and for private repos.") },
+                token, { token = it }, label = { Text("Catalog token") }, singleLine = true,
+                supportingText = { Text("Fine-grained token, Contents: read & write on the catalog repo. Needed to upload.") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
@@ -66,7 +94,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Button(
                     enabled = !vm.testing,
                     onClick = {
-                        vm.saveConfig(RepoConfig(owner, repo, branch.ifBlank { "main" }, token))
+                        vm.saveConfig(RepoConfig(owner, repo, branch.ifBlank { "main" }, token, scanToken, scanRepos), refreshNow = false)
                         vm.testConnection()
                     },
                 ) { Text(if (vm.testing) "Connecting…" else "Save & connect") }
@@ -85,6 +113,16 @@ fun SettingsScreen(vm: AppViewModel) {
                     vm.updateAutoCheck(it)
                     if (it && Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 })
+            }
+
+            if (vm.hiddenApps.isNotEmpty()) {
+                Text("Hidden apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                vm.hiddenApps.forEach { (pkg, name) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f))
+                        TextButton(onClick = { vm.unhideApp(pkg) }) { Text("Show") }
+                    }
+                }
             }
 
             if (vm.adbSupported) AdbSection(vm)

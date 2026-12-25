@@ -68,6 +68,23 @@ export ANDROID_HOME=/path/to/android-sdk   # platforms;android-35, build-tools;3
 ./gradlew assembleDebug                    # app/build/outputs/apk/debug/
 ```
 
+## Apps found automatically in your repositories
+
+App Drawer scans every repository of your GitHub account (Settings → *Your GitHub*). Any repo whose
+**GitHub Releases** contain an `.apk` appears as an app, and each new release shows up as an update —
+nothing to register.
+
+- **Token:** create a fine-grained token with *Repository access: All repositories* and
+  *Contents: Read-only*, and paste it into *Read-only token*. Without it only public repos are seen.
+- **How an APK is identified:** if the release also carries an `app-drawer.json`
+  (`{"packageName","versionCode","versionName","label","sha256","apk"}`) it is used. Otherwise App Drawer
+  downloads the newest APK once, reads it, and caches the result by asset id.
+- Drafts, pre-releases, forks and archived repos are skipped. A release with several APKs uses the
+  non-debug one; per-ABI splits need an `app-drawer.json` naming the APK (or a `universal` APK).
+- Releases in an app's own repo are never deleted from App Drawer; *Hide from App Drawer* in an app's
+  menu hides it on this phone only (Settings → *Hidden apps* to show it again).
+- **Signing:** an update installs only if it is signed with the same key as the installed app.
+
 ## Auto-publish from CI (no manual upload)
 
 `publish-apk/` is a reusable GitHub Action. Add a step to any of your app repos and every tagged release shows up in

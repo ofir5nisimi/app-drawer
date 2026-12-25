@@ -137,7 +137,20 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> InstallEvents.publish(InstallResult(pkg, true))
             PackageInstaller.STATUS_FAILURE_ABORTED ->
                 InstallEvents.publish(InstallResult(pkg, false, "Installation cancelled"))
-            else -> InstallEvents.publish(InstallResult(pkg, false, message ?: "Installer error $status"))
+            else -> InstallEvents.publish(InstallResult(pkg, false, explainInstallError(message ?: "Installer error $status", status)))
         }
+    }
+}
+
+/** Turns installer jargon into something actionable. Signature mismatch is the common case for self-built apps. */
+fun explainInstallError(raw: String, status: Int = 0): String {
+    val signature = raw.contains("UPDATE_INCOMPATIBLE") || raw.contains("signatures do not match", ignoreCase = true) ||
+        raw.contains("INCONSISTENT_CERTIFICATES")
+    return when {
+        signature || status == PackageInstaller.STATUS_FAILURE_CONFLICT && raw.contains("signature", ignoreCase = true) ->
+            "This version is signed with a different key than the installed app, so Android refuses the update. " +
+                "Build it with the original signing key (or uninstall the app first — its data will be lost)."
+        raw.contains("VERSION_DOWNGRADE") -> "The installed version is newer than this one (Android doesn't allow downgrades)."
+        else -> raw
     }
 }

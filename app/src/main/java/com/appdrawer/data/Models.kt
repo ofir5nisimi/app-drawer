@@ -25,7 +25,11 @@ data class CatalogApp(
     /** Base64 PNG (≈96px) extracted from the APK on upload. */
     val iconPng: String? = null,
     val versions: List<AppVersion> = emptyList(),
+    /** For apps found by scanning GitHub: the repository ("owner/name") whose releases hold the APKs. */
+    val repo: String = "",
 ) {
+    /** True when at least one version lives in the App Drawer catalog (and can be edited/deleted from here). */
+    val inCatalog: Boolean get() = versions.any { it.repo.isEmpty() }
     val latest: AppVersion? get() = versions.maxByOrNull { it.versionCode }
 }
 
@@ -42,6 +46,8 @@ data class AppVersion(
     val sha256: String = "",
     val changelog: String = "",
     val publishedAt: String = "",
+    /** Repository ("owner/name") holding the release. Empty = the catalog repository. */
+    val repo: String = "",
 )
 
 data class RepoConfig(
@@ -49,7 +55,12 @@ data class RepoConfig(
     val repo: String = "app-drawer-catalog",
     val branch: String = "main",
     val token: String = "",
+    /** Read-only token for scanning all of the owner's repositories. Falls back to [token]. */
+    val scanToken: String = "",
+    /** Find apps automatically in the owner's repositories (any GitHub Release with an .apk asset). */
+    val scanRepos: Boolean = true,
 ) {
+    val effectiveScanToken get() = scanToken.ifBlank { token }
     val isConfigured get() = owner.isNotBlank() && repo.isNotBlank()
     val hasToken get() = token.isNotBlank()
     val slug get() = "$owner/$repo"

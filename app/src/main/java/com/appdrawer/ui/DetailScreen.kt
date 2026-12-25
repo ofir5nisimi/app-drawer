@@ -55,10 +55,9 @@ fun DetailScreen(app: CatalogApp, vm: AppViewModel, onBack: () -> Unit) {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (installedCode != null) DropdownMenuItem(text = { Text("Uninstall") }, onClick = { menu = false; vm.uninstall(app.packageName) })
-                    if (canManage) {
-                        DropdownMenuItem(text = { Text("Edit details") }, onClick = { menu = false; editing = true })
-                        DropdownMenuItem(text = { Text("Remove from catalog") }, onClick = { menu = false; deleteApp = true })
-                    }
+                    if (canManage) DropdownMenuItem(text = { Text("Edit details") }, onClick = { menu = false; editing = true })
+                    if (canManage && app.inCatalog) DropdownMenuItem(text = { Text("Remove uploaded versions") }, onClick = { menu = false; deleteApp = true })
+                    DropdownMenuItem(text = { Text("Hide from App Drawer") }, onClick = { menu = false; vm.hideApp(app.packageName); onBack() })
                 }
             },
         )
@@ -70,6 +69,7 @@ fun DetailScreen(app: CatalogApp, vm: AppViewModel, onBack: () -> Unit) {
                         Text(app.name, style = MaterialTheme.typography.titleLarge)
                         Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(app.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (app.repo.isNotEmpty()) Text("github.com/${app.repo}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     AppActionButton(app, vm)
                 }
@@ -98,7 +98,8 @@ fun DetailScreen(app: CatalogApp, vm: AppViewModel, onBack: () -> Unit) {
                             installedCode == null || v.versionCode > installedCode ->
                                 OutlinedButton(enabled = !busy, onClick = { vm.install(app, v) }) { Text(if (installedCode == null) "Install" else "Update") }
                         }
-                        if (canManage) IconButton(onClick = { deleteVersion = v }) { Icon(Icons.Default.Delete, "Delete version") }
+                        // Releases in an app's own repo are managed there; only uploaded versions can be deleted here.
+                        if (canManage && v.repo.isEmpty()) IconButton(onClick = { deleteVersion = v }) { Icon(Icons.Default.Delete, "Delete version") }
                     }
                 }
             }
@@ -128,7 +129,7 @@ fun DetailScreen(app: CatalogApp, vm: AppViewModel, onBack: () -> Unit) {
             onDismissRequest = { deleteVersion = null },
             title = { Text("Delete v${v.versionName}?") },
             text = { Text("The APK and its GitHub release are deleted permanently.") },
-            confirmButton = { TextButton(onClick = { vm.deleteVersion(app, v); deleteVersion = null; if (app.versions.size <= 1) onBack() }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { vm.deleteVersion(app, v); deleteVersion = null; if (app.versions.size <= 1 && app.repo.isEmpty()) onBack() }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteVersion = null }) { Text("Cancel") } },
         )
     }
@@ -136,7 +137,12 @@ fun DetailScreen(app: CatalogApp, vm: AppViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleteApp = false },
             title = { Text("Remove ${app.name}?") },
-            text = { Text("All ${app.versions.size} version(s) and their GitHub releases are deleted. The installed app on this phone stays.") },
+            text = {
+                val n = app.versions.count { it.repo.isEmpty() }
+                Text("The $n uploaded version(s) and their releases in the catalog repo are deleted." +
+                    (if (app.repo.isNotEmpty()) " Releases in ${app.repo} are not touched." else "") +
+                    " The installed app on this phone stays.")
+            },
             confirmButton = { TextButton(onClick = { vm.deleteApp(app); deleteApp = false; onBack() }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { deleteApp = false }) { Text("Cancel") } },
         )

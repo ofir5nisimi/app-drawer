@@ -74,7 +74,7 @@ object AdbInstaller {
         if (output.contains("Success")) {
             InstallResult(pkg, true)
         } else {
-            InstallResult(pkg, false, output.trim().lineSequence().lastOrNull { it.isNotBlank() } ?: "Install failed")
+            InstallResult(pkg, false, com.appdrawer.install.explainInstallError(output.trim().lineSequence().lastOrNull { it.isNotBlank() } ?: "Install failed"))
         }
     }
 

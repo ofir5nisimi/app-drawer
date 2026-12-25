@@ -41,11 +41,10 @@ fun HomeScreen(vm: AppViewModel, onUpload: () -> Unit, onOpenApp: (String) -> Un
         item { ScreenHeader("App Drawer", vm.loading, vm::refresh) }
 
         item {
-            val ok = vm.error == null && vm.config.isConfigured
-            val title = if (ok) "Connected to ${vm.config.slug}" else "Can't reach your catalog"
+            val ok = vm.error == null && (vm.config.isConfigured || vm.config.scanRepos)
+            val title = if (ok) "Connected to GitHub · ${vm.config.owner}" else "Can't reach GitHub"
             val subtitle = when {
                 vm.error != null -> vm.error
-                !vm.config.hasToken -> "Read-only · add a GitHub token in Settings to upload"
                 else -> "${apps.size} apps · " + if (updateCount == 0) "all up to date" else "$updateCount update${if (updateCount == 1) "" else "s"} available"
             }
             InfoCard(
@@ -100,7 +99,7 @@ fun HomeScreen(vm: AppViewModel, onUpload: () -> Unit, onOpenApp: (String) -> Un
         } else if (vm.error == null && !vm.loading) {
             item {
                 Text(
-                    "No apps yet. Tap “Upload app or new version” to publish your first APK.",
+                    "No apps yet. Publish a GitHub Release with an APK in any of your repositories, or tap “Upload app or new version”.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(20.dp),
                 )

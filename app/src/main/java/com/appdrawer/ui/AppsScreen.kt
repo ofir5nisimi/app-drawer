@@ -35,7 +35,7 @@ fun AppsScreen(vm: AppViewModel, onOpenApp: (String) -> Unit) {
         )
         if (all.isEmpty()) {
             Text(
-                vm.error ?: if (vm.loading) "Loading…" else "No apps in the catalog yet.",
+                vm.error ?: if (vm.loading) "Loading…" else "No apps found yet.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(20.dp),
             )
