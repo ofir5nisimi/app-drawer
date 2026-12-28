@@ -8,3 +8,5 @@ captures/
 *.keystore
 .kotlin/
 *.apk
+__pycache__/
+*.pyc
