@@ -45,6 +45,11 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION_NAME="${GITHUB_REF_NAME#v}"; fi
           ./gradlew --no-daemon assembleRelease -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="$VERSION_NAME"
 
+      - name: Test the release-apk action
+        run: |
+          pip install --quiet pillow
+          APK_PATH=app/build/outputs/apk/release/app-release.apk python -m unittest discover -s release-apk -p "test_*.py" -v
+
       - uses: actions/upload-artifact@v4
         with:
           name: app-drawer-apk

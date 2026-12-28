@@ -1,0 +1,56 @@
+name: Release APK for App Drawer
+description: >
+  Publishes a signed APK as a GitHub Release of this repository, with an app-drawer.json describing it,
+  so App Drawer finds the new version by itself. Uses the workflow's GITHUB_TOKEN
+  (the job needs `permissions: contents: write`).
+
+inputs:
+  apk:
+    description: Path to the signed release APK
+    required: true
+  tag:
+    description: Release tag (default v<versionName> from the APK, or the pushed tag)
+    default: ""
+  notes:
+    description: Release notes (what's new); shown in App Drawer
+    default: ""
+  name:
+    description: Release title (default "<app label> <versionName>")
+    default: ""
+  asset-name:
+    description: File name of the APK in the release (default <repo>-<versionName>.apk)
+    default: ""
+  token:
+    description: Token with Contents write on this repository
+    default: ${{ github.token }}
+
+outputs:
+  tag:
+    description: The release tag
+    value: ${{ steps.release.outputs.tag }}
+  version-code:
+    description: versionCode of the APK
+    value: ${{ steps.release.outputs.version-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install Pillow (icon resizing)
+      shell: bash
+      run: pip install --quiet pillow
+    - name: Release
+      id: release
+      shell: bash
+      env:
+        APK_PATH: ${{ inputs.apk }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        TARGET: ${{ github.sha }}
+        RELEASE_NAME: ${{ inputs.name }}
+        NOTES: ${{ inputs.notes }}
+        ASSET_NAME: ${{ inputs.asset-name }}
+      run: python "${{ github.action_path }}/release.py"
