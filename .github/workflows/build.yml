@@ -33,6 +33,9 @@ jobs:
           fi
 
       - name: Unit tests
+        env:
+          # Google's mirror of Maven Central, which refuses downloads from GitHub now and then.
+          ROBOLECTRIC_REPO: https://maven-central.storage-download.googleapis.com/maven2/
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Build release APK
