@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.appdrawer.install.ApkInstaller
+import com.appdrawer.install.InstallRoute
 
 @Composable
 fun HomeScreen(vm: AppViewModel, onUpload: () -> Unit, onOpenApp: (String) -> Unit, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit) {
@@ -57,13 +58,23 @@ fun HomeScreen(vm: AppViewModel, onUpload: () -> Unit, onOpenApp: (String) -> Un
             }
         }
 
-        if (!vm.useAdb && !ApkInstaller.canInstall(ctx)) {
-            item {
+        when (vm.installPlan()) {
+            InstallRoute.Plan.ASK_ALLOW -> item {
                 InfoCard(
                     "Allow installing apps", "Android needs your OK once before App Drawer can install APKs",
                     Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 ) { Button(onClick = { ApkInstaller.openUnknownSourcesSettings(ctx) }) { Text("Allow") } }
             }
+            // A work profile's policy blocks the normal installer; Wireless debugging is not blocked.
+            InstallRoute.Plan.SETUP_ADB -> item {
+                InfoCard(
+                    "Install with Wireless debugging",
+                    if (vm.debuggingBlockedByPolicy) "Your work policy blocks both installing apps and debugging on this phone."
+                    else "Your work policy blocks the normal installer. Wireless debugging installs anyway: one-time setup.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                ) { if (!vm.debuggingBlockedByPolicy) Button(onClick = onOpenSettings) { Text("Set up") } }
+            }
+            else -> Unit
         }
 
         item {

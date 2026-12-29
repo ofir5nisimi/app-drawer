@@ -1,7 +1,14 @@
 package com.appdrawer.adb
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.Settings
+import com.appdrawer.data.AppSettings
 import com.appdrawer.install.InstallResult
+import com.appdrawer.install.InstallRoute
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,6 +26,12 @@ object AdbInstaller {
         if (!AdbManager.isSupported) throw AdbUnavailableException("Wireless debugging needs Android 11 or newer")
         val manager = AdbManager.get(ctx)
         if (manager.isConnected) return@withContext
+        if (!onWifi(ctx)) throw AdbUnavailableException("Wireless debugging needs Wi-Fi. Connect to Wi-Fi and try again.")
+        // Android turns Wireless debugging off after a Wi-Fi change or a restart. Once App Drawer holds
+        // WRITE_SECURE_SETTINGS (granted to itself over ADB, below) it switches it back on by itself.
+        if (!wirelessDebuggingOn(ctx) && canWriteSecureSettings(ctx)) {
+            runCatching { Settings.Global.putInt(ctx.contentResolver, ADB_WIFI_ENABLED, 1) }
+        }
         try {
             manager.connectTls(ctx, CONNECT_TIMEOUT_MS)
         } catch (e: AdbPairingRequiredException) {
@@ -29,6 +42,29 @@ object AdbInstaller {
             throw AdbUnavailableException(e.message ?: "Couldn't connect to Wireless debugging", e)
         }
         if (!manager.isConnected) throw AdbUnavailableException("Couldn't connect to Wireless debugging")
+        grantSelfSecureSettings(ctx)
+    }
+
+    private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
+
+    private fun wirelessDebuggingOn(ctx: Context) =
+        runCatching { Settings.Global.getInt(ctx.contentResolver, ADB_WIFI_ENABLED, 0) == 1 }.getOrDefault(false)
+
+    private fun canWriteSecureSettings(ctx: Context) =
+        ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+    private fun onWifi(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }.getOrDefault(true) // if we can't tell, just try
+
+    /** The ADB shell may grant this development permission, so later Wireless debugging can be turned on without Settings. */
+    private fun grantSelfSecureSettings(ctx: Context) {
+        if (canWriteSecureSettings(ctx)) return
+        runCatching {
+            AdbManager.get(ctx).adbConnection?.open("shell:pm grant ${ctx.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
+                ?.use { it.openInputStream().bufferedReader().readText() }
+        }
     }
 
     fun isConnected(ctx: Context) = AdbManager.isSupported && AdbManager.get(ctx).isConnected
@@ -58,8 +94,8 @@ object AdbInstaller {
     private suspend fun runInstall(ctx: Context, apk: File, pkg: String): InstallResult = withContext(Dispatchers.IO) {
         val connection = AdbManager.get(ctx).adbConnection
             ?: throw AdbUnavailableException("Not connected to Wireless debugging")
-        // -r replace, -S size = read the APK from stdin, -i = record App Drawer as the installer.
-        val command = "exec:cmd package install -r -S ${apk.length()} -i ${ctx.packageName}"
+        // -r replace, --user = only this profile, -S size = read the APK from stdin, -i = record App Drawer as the installer.
+        val command = InstallRoute.adbInstallCommand(apk.length(), ctx.packageName, InstallRoute.myUserId())
         val output = try {
             connection.open(command).use { stream ->
                 stream.openOutputStream().use { out ->
@@ -81,5 +117,7 @@ object AdbInstaller {
     /** Pairs with the 6-digit code shown in Developer options > Wireless debugging > Pair device with pairing code. */
     suspend fun pair(ctx: Context, host: String, port: Int, code: String): Unit = withContext(Dispatchers.IO) {
         AdbManager.get(ctx).pair(host, port, code.trim())
+        // Paired means the user wants silent installs: switch them on, so nobody has to find the toggle.
+        AppSettings(ctx).apply { adbPaired = true; useAdb = true }
     }
 }

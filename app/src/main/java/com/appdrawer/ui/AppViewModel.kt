@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.appdrawer.adb.AdbEvents
 import com.appdrawer.adb.AdbInstaller
+import com.appdrawer.install.InstallRoute
 import com.appdrawer.adb.AdbManager
 import com.appdrawer.adb.AdbUnavailableException
 import com.appdrawer.adb.PairingService
@@ -125,6 +126,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             AdbEvents.pairing.collect { r ->
                 adbPaired = r.success
                 settings.adbPaired = r.success
+                if (r.success) updateUseAdb(true)
                 adbStatus = if (r.success) "Paired ✓ — tap “Test connection” to verify." else "Pairing failed: ${r.error ?: "wrong code?"}"
             }
         }
@@ -179,18 +181,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val queue = updates
         viewModelScope.launch {
             for ((app, version) in queue) {
-                if (!useAdb && !ApkInstaller.canInstall(ctx)) break
-                installInternal(app, version)
+                if (installPlan() !in setOf(InstallRoute.Plan.ADB, InstallRoute.Plan.SYSTEM)) {
+                    installInternal(app, version) // shows the reason once
+                    break
+                }
+                if (!installInternal(app, version) && useAdb && !AdbInstaller.isConnected(ctx)) break
             }
         }
     }
 
     private suspend fun installInternal(app: CatalogApp, version: AppVersion): Boolean {
         val pkg = app.packageName
-        if (!useAdb && !ApkInstaller.canInstall(ctx)) {
-            message = "Allow App Drawer to install apps, then try again"
-            ApkInstaller.openUnknownSourcesSettings(ctx)
-            return false
+        when (installPlan()) {
+            InstallRoute.Plan.ASK_ALLOW -> {
+                message = "Allow App Drawer to install apps, then try again"
+                ApkInstaller.openUnknownSourcesSettings(ctx)
+                return false
+            }
+            InstallRoute.Plan.SETUP_ADB -> {
+                message = POLICY_BLOCKED_MESSAGE
+                return false
+            }
+            else -> Unit
         }
         if (busy.containsKey(pkg)) return false
         busy[pkg] = Busy("Starting…", 0f)
@@ -225,11 +237,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 return AdbInstaller.install(ctx, file, pkg)
             } catch (e: AdbUnavailableException) {
+                if (InstallRoute.afterAdbFailure(ApkInstaller.canInstall(ctx)) == InstallRoute.Plan.SHOW_ADB_ERROR) {
+                    // The normal installer is not allowed (often a work-profile policy): say what to fix in Wireless ADB.
+                    return com.appdrawer.install.InstallResult(pkg, false, "Wireless ADB: ${e.message}")
+                }
                 message = "Wireless ADB unavailable (${e.message}). Using the normal installer."
-            }
-            if (!ApkInstaller.canInstall(ctx)) {
-                ApkInstaller.openUnknownSourcesSettings(ctx)
-                return com.appdrawer.install.InstallResult(pkg, false, "Allow App Drawer to install apps, then try again")
             }
         }
         return ApkInstaller.installAndAwait(ctx, file, pkg)
@@ -238,6 +250,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- wireless ADB ------------------------------------------------------------------------
 
     val adbSupported get() = AdbManager.isSupported
+
+    /** The normal installer is blocked by a work-profile or device policy (Wireless ADB still works). */
+    val installBlockedByPolicy get() = InstallRoute.systemInstallBlockedByPolicy(ctx)
+    val debuggingBlockedByPolicy get() = InstallRoute.debuggingBlockedByPolicy(ctx)
+
+    fun installPlan() = InstallRoute.plan(useAdb, ApkInstaller.canInstall(ctx), installBlockedByPolicy)
 
     fun updateUseAdb(enabled: Boolean) {
         useAdb = enabled
@@ -280,6 +298,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 AdbInstaller.pair(ctx, "127.0.0.1", port, code)
                 adbPaired = true
                 settings.adbPaired = true
+                updateUseAdb(true)
                 adbStatus = "Paired ✓ — tap “Test connection” to verify."
             } catch (e: CancellationException) {
                 throw e
@@ -575,3 +594,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 }
+
+const val POLICY_BLOCKED_MESSAGE =
+    "Your phone's work policy blocks the normal installer. Set up Wireless ADB in Settings: it installs without that permission."

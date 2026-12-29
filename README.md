@@ -114,12 +114,24 @@ One-time setup (Settings > Wireless ADB):
 3. In App Drawer tap **Pair via notification**, pull down the notification and type the code there
    (Android closes the pairing dialog if you leave it, which is why the code is entered in a notification).
    Alternative: use split-screen and type the dialog's *port* and *code* into the fields in Settings.
-4. Tap **Test connection**, then switch on **Install with Wireless ADB**.
+4. Tap **Test connection**. Pairing switches **Install with Wireless ADB** on by itself.
 
-Installs then run `cmd package install -r -S <size> -i com.appdrawer` over ADB. If Wireless debugging is off or
-unreachable (Wi-Fi changed, daemon restarted), App Drawer falls back to the normal installer automatically.
-Android turns Wireless debugging off when you leave the Wi-Fi network; re-enable it and installs resume
-without re-pairing.
+Installs then run `cmd package install -r --user <your user> -S <size> -i com.appdrawer` over ADB. `--user` keeps
+the install in your own profile: without it the shell installs for every user, a work profile included.
+If Wireless debugging is unreachable, App Drawer falls back to the normal installer, but only where that
+installer is allowed; otherwise it shows the Wireless ADB error.
+
+After the first connection App Drawer grants itself `WRITE_SECURE_SETTINGS` over ADB (allowed for development
+permissions), so when Android turns Wireless debugging off (Wi-Fi change, restart) App Drawer switches it back on
+by itself while you are on Wi-Fi. Wireless debugging needs Wi-Fi.
+
+### Phones with a work profile
+
+A work profile's IT policy can block "Install unknown apps" for App Drawer
+(`DISALLOW_INSTALL_UNKNOWN_SOURCES` / `..._GLOBALLY`). Installs over Wireless debugging are not blocked by it,
+because Android treats them as `adb install`. App Drawer detects the policy and, instead of sending you to the
+blocked settings screen, shows **Install with Wireless debugging → Set up**. Only a policy that also disables
+debugging (`DISALLOW_DEBUGGING_FEATURES`) stops this, and App Drawer says so.
 
 ## Notes & limits
 
