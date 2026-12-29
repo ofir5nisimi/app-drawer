@@ -33,6 +33,9 @@ object InstallRoute {
         else -> Plan.ASK_ALLOW
     }
 
+    /** "Update all": is it worth trying the next app after one failed? */
+    fun goOnAfterFailure(useAdb: Boolean, adbConnected: Boolean, helperReady: Boolean) = !useAdb || adbConnected || helperReady
+
     fun afterAdbFailure(systemAllowed: Boolean): Plan = if (systemAllowed) Plan.SYSTEM else Plan.SHOW_ADB_ERROR
 
     /**

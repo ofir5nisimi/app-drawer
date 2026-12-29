@@ -147,6 +147,15 @@ because Android treats them as `adb install`. App Drawer detects the policy and,
 blocked settings screen, shows **Install with Wireless debugging → Set up**. Only a policy that also disables
 debugging (`DISALLOW_DEBUGGING_FEATURES`) stops this, and App Drawer says so.
 
+## Opening APK files from other apps
+
+Tap an APK in a chat or file manager and pick **App Drawer** under "Open with". A card shows the app, its version and
+what it replaces; after a tap on **Install** / **Update** it is installed the same way as the apps in the list, so also
+without Wi-Fi and on phones with a work policy. This can update App Drawer itself.
+
+Installs can be silent and any app can open this card, so nothing is installed before that tap, and other apps can't
+draw over the card (`HIDE_OVERLAY_WINDOWS`, Android 12+). The file is copied first: what you see is what gets installed.
+
 ## Notes & limits
 
 - Without Wireless ADB, installs show Android's confirm dialog once per install/update.

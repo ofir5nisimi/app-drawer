@@ -7,14 +7,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.pm.PackageInfoCompat
-import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.appdrawer.adb.AdbEvents
 import com.appdrawer.adb.AdbInstaller
 import com.appdrawer.adb.OfflineInstaller
 import com.appdrawer.install.InstallRoute
+import com.appdrawer.install.PreferredInstaller
 import com.appdrawer.adb.AdbManager
 import com.appdrawer.adb.AdbUnavailableException
 import com.appdrawer.adb.PairingService
@@ -27,6 +26,7 @@ import com.appdrawer.data.GitHubApi
 import com.appdrawer.data.RepoConfig
 import com.appdrawer.data.combineSources
 import com.appdrawer.data.computeUpdates
+import com.appdrawer.install.ApkFile
 import com.appdrawer.install.ApkInstaller
 import com.appdrawer.install.InstallEvents
 import com.appdrawer.work.AppLoader
@@ -37,7 +37,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
@@ -51,17 +50,6 @@ sealed interface AppState {
     data object UpToDate : AppState
     data class UpdateAvailable(val installedCode: Long) : AppState
 }
-
-/** An APK the user picked, parsed locally before publishing. */
-class PickedApk(
-    val file: File,
-    val packageName: String,
-    val label: String,
-    val versionName: String,
-    val versionCode: Long,
-    val icon: ByteArray?,
-    val size: Long,
-)
 
 data class UploadStatus(val stage: String, val progress: Float? = null)
 
@@ -113,7 +101,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var connectionResult by mutableStateOf<String?>(null); private set
     var testing by mutableStateOf(false); private set
 
-    var picked by mutableStateOf<PickedApk?>(null); private set
+    var picked by mutableStateOf<ApkFile?>(null); private set
     var pickError by mutableStateOf<String?>(null); private set
     var uploadStatus by mutableStateOf<UploadStatus?>(null); private set
     var uploadDone by mutableStateOf<String?>(null)
@@ -194,7 +182,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     installInternal(app, version) // shows the reason once
                     break
                 }
-                if (!installInternal(app, version) && useAdb && !AdbInstaller.isConnected(ctx)) break
+                if (!installInternal(app, version) &&
+                    !InstallRoute.goOnAfterFailure(useAdb, AdbInstaller.isConnected(ctx), OfflineInstaller.isReady(ctx))
+                ) break
             }
         }
     }
@@ -224,7 +214,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 throw IllegalStateException("Downloaded file is corrupted (checksum mismatch)")
             }
             busy[pkg] = Busy("Installing…")
-            val result = installWithPreferredMethod(app, file)
+            val result = PreferredInstaller.install(ctx, file, pkg) { message = it }
             if (!result.success) message = "${app.name}: ${result.message ?: "install failed"}"
             refreshInstalled()
             result.success
@@ -237,23 +227,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             file.delete()
             busy.remove(pkg)
         }
-    }
-
-    /** Wireless ADB when enabled (silent); falls back to the system installer if ADB isn't reachable. */
-    private suspend fun installWithPreferredMethod(app: CatalogApp, file: File): com.appdrawer.install.InstallResult {
-        val pkg = app.packageName
-        if (useAdb) {
-            try {
-                return AdbInstaller.install(ctx, file, pkg)
-            } catch (e: AdbUnavailableException) {
-                if (InstallRoute.afterAdbFailure(ApkInstaller.canInstall(ctx)) == InstallRoute.Plan.SHOW_ADB_ERROR) {
-                    // The normal installer is not allowed (often a work-profile policy): say what to fix in Wireless ADB.
-                    return com.appdrawer.install.InstallResult(pkg, false, "Wireless ADB: ${e.message}")
-                }
-                message = "Wireless ADB unavailable (${e.message}). Using the normal installer."
-            }
-        }
-        return ApkInstaller.installAndAwait(ctx, file, pkg)
     }
 
     // ---- wireless ADB ------------------------------------------------------------------------
@@ -452,7 +425,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             pickError = null
             uploadDone = null
             try {
-                picked = withContext(Dispatchers.IO) { parseApk(uri) }
+                picked = withContext(Dispatchers.IO) { ApkFile.read(ctx, uri, File(ctx.cacheDir, "upload/upload.apk")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -467,31 +440,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         picked = null
         pickError = null
         uploadStatus = null
-    }
-
-    private fun parseApk(uri: Uri): PickedApk {
-        val dest = File(ctx.cacheDir, "upload/upload.apk").apply { parentFile?.mkdirs() }
-        ctx.contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
-            ?: error("Couldn't open the selected file")
-        val pm = ctx.packageManager
-        val info = pm.getPackageArchiveInfo(dest.absolutePath, 0)
-            ?: error("That doesn't look like a valid APK (split APKs/bundles aren't supported yet)")
-        val ai = info.applicationInfo ?: error("APK has no application info")
-        ai.sourceDir = dest.absolutePath
-        ai.publicSourceDir = dest.absolutePath
-        val icon = runCatching {
-            val bmp = ai.loadIcon(pm).toBitmap(192, 192)
-            ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        }.getOrNull()
-        return PickedApk(
-            file = dest,
-            packageName = info.packageName,
-            label = ai.loadLabel(pm).toString(),
-            versionName = info.versionName ?: PackageInfoCompat.getLongVersionCode(info).toString(),
-            versionCode = PackageInfoCompat.getLongVersionCode(info),
-            icon = icon,
-            size = dest.length(),
-        )
     }
 
     fun publish(name: String, description: String, category: String, changelog: String) {
@@ -515,7 +463,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun publishInternal(apk: PickedApk, name: String, description: String, category: String, changelog: String) {
+    private suspend fun publishInternal(apk: ApkFile, name: String, description: String, category: String, changelog: String) {
         if (!config.hasToken) throw IllegalStateException("Add a GitHub token with write access in Settings first")
         uploadStatus = UploadStatus("Checking catalog…")
         var file = api.fetchCatalog()

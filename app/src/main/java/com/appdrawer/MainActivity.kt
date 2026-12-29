@@ -20,7 +20,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val startTab = if (intent?.getStringExtra(EXTRA_TAB) == "updates") Tab.Updates else Tab.Home
+        val startTab = when (intent?.getStringExtra(EXTRA_TAB)) {
+            "updates" -> Tab.Updates
+            "settings" -> Tab.Settings
+            else -> Tab.Home
+        }
         setContent { AppDrawerTheme { MainScreen(vm, startTab) } }
     }
 

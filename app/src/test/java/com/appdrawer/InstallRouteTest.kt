@@ -43,4 +43,13 @@ class InstallRouteTest {
         assertEquals(0, InstallRoute.userIdOf(10234))
         assertEquals(10, InstallRoute.userIdOf(1_010_234))
     }
+
+    /** Regression: without Wi-Fi, one app that failed in "Update all" stopped all the others, though the helper was there. */
+    @Test fun updateAllGoesOnAfterOneAppFails() {
+        assertEquals(true, InstallRoute.goOnAfterFailure(useAdb = true, adbConnected = false, helperReady = true))
+        assertEquals(true, InstallRoute.goOnAfterFailure(useAdb = true, adbConnected = true, helperReady = false))
+        assertEquals(true, InstallRoute.goOnAfterFailure(useAdb = false, adbConnected = false, helperReady = false))
+        // Nothing left to install with: the same error for every app helps nobody.
+        assertEquals(false, InstallRoute.goOnAfterFailure(useAdb = true, adbConnected = false, helperReady = false))
+    }
 }
