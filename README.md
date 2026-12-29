@@ -123,7 +123,21 @@ installer is allowed; otherwise it shows the Wireless ADB error.
 
 After the first connection App Drawer grants itself `WRITE_SECURE_SETTINGS` over ADB (allowed for development
 permissions), so when Android turns Wireless debugging off (Wi-Fi change, restart) App Drawer switches it back on
-by itself while you are on Wi-Fi. Wireless debugging needs Wi-Fi.
+by itself while you are on Wi-Fi.
+
+### Installs without Wi-Fi
+
+Wireless debugging itself needs Wi-Fi, so on the first connection App Drawer also starts a small helper process
+(`InstallHelper`, run by the ADB shell through `app_process`). From then on installs go through the helper and work
+on mobile data too, even after App Drawer was closed or updated.
+
+- **After a phone restart** the helper is gone: open App Drawer once on Wi-Fi (Home shows a card with **Turn on**).
+- **USB debugging stays on.** Android stops the helper together with its debugging service, which happens when both
+  kinds of debugging are off, so App Drawer switches USB debugging on. To avoid that, turn off *Settings > Wireless
+  ADB > Also without Wi-Fi*; installs then need Wi-Fi. That switch does not turn USB debugging off again.
+- The helper only installs APKs and never runs commands it is sent. It listens on 127.0.0.1, which every app on the
+  phone can reach, so each connection starts with both sides proving that they know a random key which App Drawer
+  keeps in its private storage.
 
 ### Phones with a work profile
 

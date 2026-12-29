@@ -39,8 +39,11 @@ object InstallRoute {
      * `adb install` streamed from stdin. `--user` keeps it in App Drawer's own profile: without it the shell
      * installs for every user on the phone, the work profile included.
      */
+    fun installArgs(size: Long, installer: String, userId: Int) =
+        listOf("cmd", "package", "install", "-r", "--user", "$userId", "-S", "$size", "-i", installer)
+
     fun adbInstallCommand(size: Long, installer: String, userId: Int) =
-        "exec:cmd package install -r --user $userId -S $size -i $installer"
+        "exec:" + installArgs(size, installer, userId).joinToString(" ")
 
     /** Android user id of a uid (each user owns a block of 100000 uids). */
     fun userIdOf(uid: Int) = uid / 100_000

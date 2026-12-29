@@ -61,5 +61,18 @@ class BundledConscrypt(unittest.TestCase):
                 self.assertIn(f"lib/{abi}/libconscrypt_jni.so", z.namelist())
 
 
+class InstallHelper(unittest.TestCase):
+    """Installs without Wi-Fi: the ADB shell starts this class by name, so the shrinker must not rename or drop it."""
+    HELPER = "Lcom/appdrawer/adb/InstallHelper;"
+
+    def test_helper_can_be_started_by_name(self):
+        classes = class_dumps({self.HELPER})
+        self.assertIn(self.HELPER, classes)
+        self.assertRegex(
+            classes[self.HELPER],
+            r"name +: 'main'\s+type +: '\(\[Ljava/lang/String;\)V'\s+access +: 0x\w+ \(PUBLIC STATIC",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

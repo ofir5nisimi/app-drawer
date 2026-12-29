@@ -54,7 +54,7 @@ fun MainScreen(vm: AppViewModel, initialTab: Tab) {
         }
     }
     // Pick up installs/uninstalls done outside the app (and the system confirm dialog closing).
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshInstalled() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshInstalled(); vm.checkOfflineHelper() }
     BackHandler(enabled = showUpload || detailPkg != null) {
         if (showUpload) showUpload = false else detailPkg = null
     }

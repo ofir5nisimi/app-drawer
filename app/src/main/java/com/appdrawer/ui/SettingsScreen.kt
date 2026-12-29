@@ -158,6 +158,16 @@ private fun AdbSection(vm: AppViewModel) {
             }
             Switch(checked = vm.useAdb, onCheckedChange = vm::updateUseAdb)
         }
+        if (vm.useAdb) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Also without Wi-Fi")
+                Text(
+                    "Keeps a small install helper running until the phone restarts. Needs USB debugging, so App Drawer keeps it on.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = vm.offlineInstalls, onCheckedChange = vm::updateOfflineInstalls)
+        }
         Text(
             "One-time setup: turn on Developer options > Wireless debugging (Wi-Fi required), tap “Pair device with pairing code”, then use one of the options below. “Pair via notification” opens that settings screen for you and shows a notification where you type the code.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

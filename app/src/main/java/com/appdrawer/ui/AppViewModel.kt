@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.appdrawer.adb.AdbEvents
 import com.appdrawer.adb.AdbInstaller
+import com.appdrawer.adb.OfflineInstaller
 import com.appdrawer.install.InstallRoute
 import com.appdrawer.adb.AdbManager
 import com.appdrawer.adb.AdbUnavailableException
@@ -105,6 +106,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var adbStatus by mutableStateOf<String?>(null); private set
     var adbBusy by mutableStateOf(false); private set
 
+    var offlineInstalls by mutableStateOf(settings.offlineInstalls); private set
+    /** The helper is running, so installs work without Wi-Fi. Null until checked. */
+    var offlineReady by mutableStateOf<Boolean?>(null); private set
+
     var connectionResult by mutableStateOf<String?>(null); private set
     var testing by mutableStateOf(false); private set
 
@@ -126,8 +131,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             AdbEvents.pairing.collect { r ->
                 adbPaired = r.success
                 settings.adbPaired = r.success
-                if (r.success) updateUseAdb(true)
-                adbStatus = if (r.success) "Paired ✓ — tap “Test connection” to verify." else "Pairing failed: ${r.error ?: "wrong code?"}"
+                if (r.success) {
+                    updateUseAdb(true)
+                    testAdb()
+                } else {
+                    adbStatus = "Pairing failed: ${r.error ?: "wrong code?"}"
+                }
             }
         }
     }
@@ -257,6 +266,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun installPlan() = InstallRoute.plan(useAdb, ApkInstaller.canInstall(ctx), installBlockedByPolicy)
 
+    fun updateOfflineInstalls(enabled: Boolean) {
+        offlineInstalls = enabled
+        settings.offlineInstalls = enabled
+        viewModelScope.launch {
+            if (enabled) startOfflineHelper() else { OfflineInstaller.stop(ctx); offlineReady = false }
+        }
+    }
+
+    /** On every return to the app: is the helper there? If Wireless debugging is already on, start it quietly. */
+    fun checkOfflineHelper() {
+        if (!useAdb || !offlineInstalls) return
+        viewModelScope.launch {
+            val ready = OfflineInstaller.isReady(ctx)
+            if (ready || !AdbInstaller.onWifi(ctx) || !AdbInstaller.wirelessDebuggingOn(ctx)) offlineReady = ready
+            else startOfflineHelper(quiet = true)
+        }
+    }
+
+    fun turnOnOfflineHelper() {
+        viewModelScope.launch { startOfflineHelper() }
+    }
+
+    private suspend fun startOfflineHelper(quiet: Boolean = false) {
+        if (adbBusy) return
+        adbBusy = true
+        try {
+            AdbInstaller.connect(ctx)
+            offlineReady = OfflineInstaller.isReady(ctx)
+            if (!quiet) message = if (offlineReady == true) "Installs now work without Wi-Fi too" else "The install helper didn't start"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            offlineReady = false
+            if (!quiet) message = e.message ?: e.toString()
+        } finally {
+            adbBusy = false
+        }
+    }
+
     fun updateUseAdb(enabled: Boolean) {
         useAdb = enabled
         settings.useAdb = enabled
@@ -299,7 +347,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 adbPaired = true
                 settings.adbPaired = true
                 updateUseAdb(true)
-                adbStatus = "Paired ✓ — tap “Test connection” to verify."
+                testAdb()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -316,7 +364,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             adbStatus = "Connecting…"
             try {
                 AdbInstaller.connect(ctx)
-                adbStatus = "Connected to Wireless debugging ✓ — silent installs are ready."
+                offlineReady = OfflineInstaller.isReady(ctx)
+                adbStatus = when {
+                    offlineReady == true -> "Connected ✓ — installs are ready, also without Wi-Fi until the phone restarts."
+                    offlineInstalls -> "Connected to Wireless debugging ✓ — but the helper for installs without Wi-Fi didn't start."
+                    else -> "Connected to Wireless debugging ✓ — silent installs are ready."
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AdbUnavailableException) {

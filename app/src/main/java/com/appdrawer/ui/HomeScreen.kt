@@ -77,6 +77,16 @@ fun HomeScreen(vm: AppViewModel, onUpload: () -> Unit, onOpenApp: (String) -> Un
             else -> Unit
         }
 
+        if (vm.useAdb && vm.adbPaired && vm.offlineInstalls && vm.offlineReady == false) {
+            item {
+                InfoCard(
+                    "Installs without Wi-Fi are off",
+                    "Normal after the phone restarts. Connect to Wi-Fi once and tap Turn on.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                ) { Button(enabled = !vm.adbBusy, onClick = vm::turnOnOfflineHelper) { Text("Turn on") } }
+            }
+        }
+
         item {
             OutlinedCard(
                 onClick = onUpload,

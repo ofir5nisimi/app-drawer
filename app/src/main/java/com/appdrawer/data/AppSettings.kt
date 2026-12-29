@@ -42,6 +42,16 @@ class AppSettings(context: Context) {
         get() = sp.getBoolean("adbPaired", false)
         set(v) = sp.edit().putBoolean("adbPaired", v).apply()
 
+    /** Keep the install helper running, so installs work without Wi-Fi too. */
+    var offlineInstalls: Boolean
+        get() = sp.getBoolean("offlineInstalls", true)
+        set(v) = sp.edit().putBoolean("offlineInstalls", v).apply()
+
+    /** The secret App Drawer and its install helper recognise each other by. */
+    var helperKey: String
+        get() = sp.getString("helperKey", "").orEmpty()
+        set(v) = sp.edit().putString("helperKey", v).apply()
+
     /** Package names the user chose to hide from the app list. */
     var hiddenApps: Set<String>
         get() = sp.getStringSet("hiddenApps", emptySet()).orEmpty().toSet()
