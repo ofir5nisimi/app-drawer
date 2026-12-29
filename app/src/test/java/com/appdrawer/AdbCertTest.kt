@@ -1,37 +1,42 @@
 package com.appdrawer
 
-import org.bouncycastle.x509.X509V3CertificateGenerator
+import com.appdrawer.adb.AdbIdentity
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.math.BigInteger
-import java.security.KeyFactory
-import java.security.KeyPairGenerator
-import java.security.SecureRandom
-import java.security.cert.CertificateFactory
-import java.security.spec.PKCS8EncodedKeySpec
-import java.util.Date
-import javax.security.auth.x500.X500Principal
+import org.junit.rules.TemporaryFolder
+import java.security.Signature
+import java.security.interfaces.RSAPublicKey
 
-/** Mirrors how AdbManager creates and re-loads its identity, so a regression shows up without a phone. */
+/** App Drawer's own Wireless ADB identity, as AdbManager creates and re-loads it. */
 class AdbCertTest {
-    @Test fun generatesSelfSignedCertAndRoundTripsKeyMaterial() {
-        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }.generateKeyPair()
-        val subject = X500Principal("CN=App Drawer")
-        @Suppress("DEPRECATION")
-        val cert = X509V3CertificateGenerator().apply {
-            setSerialNumber(BigInteger.valueOf(System.currentTimeMillis()))
-            setIssuerDN(subject)
-            setSubjectDN(subject)
-            setNotBefore(Date(System.currentTimeMillis() - 86_400_000L))
-            setNotAfter(Date(System.currentTimeMillis() + 25 * 365 * 86_400_000L))
-            setPublicKey(pair.public)
-            setSignatureAlgorithm("SHA256withRSA")
-        }.generate(pair.private)
-        cert.verify(pair.public)
+    @get:Rule val tmp = TemporaryFolder()
 
-        val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pair.private.encoded))
-        val loaded = CertificateFactory.getInstance("X.509").generateCertificate(cert.encoded.inputStream())
-        assertEquals(pair.private, key)
-        assertEquals(cert, loaded)
+    /**
+     * Regression: right after a fresh install pairing failed with "RSAKey.getModulus() on a null object".
+     * BouncyCastle's own certificate object looks its RSA code up by name, and the shrinker removes that code
+     * from the release APK. Only after the app was reopened (certificate read back from its file) did it work.
+     * Unit tests are not shrunk, so check the cause: the identity must never hold a BouncyCastle object.
+     */
+    @Test fun publicKeyIsThereOnTheVeryFirstRun() {
+        val identity = AdbIdentity.loadOrCreate(tmp.root)
+        val type = identity.certificate.javaClass.name
+        assertFalse("certificate is a $type", type.startsWith("org.bouncycastle"))
+        val key = identity.certificate.publicKey
+        assertTrue("public key is $key", key is RSAPublicKey)
+        assertEquals(2048, (key as RSAPublicKey).modulus.bitLength())
+        identity.certificate.verify(key)
+        val signature = Signature.getInstance("SHA256withRSA").run { initSign(identity.privateKey); update(1); sign() }
+        assertTrue(Signature.getInstance("SHA256withRSA").run { initVerify(key); update(1); verify(signature) })
+    }
+
+    @Test fun theSameIdentityIsLoadedNextTimeSoThePhoneStaysPaired() {
+        val first = AdbIdentity.loadOrCreate(tmp.root)
+        val second = AdbIdentity.loadOrCreate(tmp.root)
+        assertArrayEquals(first.privateKey.encoded, second.privateKey.encoded)
+        assertArrayEquals(first.certificate.encoded, second.certificate.encoded)
     }
 }

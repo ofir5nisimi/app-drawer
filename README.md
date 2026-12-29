@@ -137,6 +137,8 @@ debugging (`DISALLOW_DEBUGGING_FEATURES`) stops this, and App Drawer says so.
 
 - Without Wireless ADB, installs show Android's confirm dialog once per install/update.
 - The ADB library comes from JitPack (`com.github.MuntashirAkon:libadb-android`), Apache-2.0 option.
+- Conscrypt is bundled on purpose: pairing needs `exportKeyingMaterial`, and newer Android versions block apps from
+  their private copy of it. `scripts/test_app_apk.py` checks it is really in the built APK.
 - Android doesn't allow installing an *older* versionCode over a newer one, so old versions can be browsed
   but only newer ones can be installed.
 - Single `.apk` files only for now (no `.apks`/`.xapk` bundles).

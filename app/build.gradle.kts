@@ -82,10 +82,18 @@ dependencies {
     // Wireless debugging client (pairing, TLS connect, ADB protocol). Apache-2.0 / GPL-3 dual licensed.
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81") // self-signed cert for our ADB key
+    // Pairing needs exportKeyingMaterial. Newer Android versions block apps from their private copy, so bring our own.
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// Robolectric brings the desktop build of Conscrypt; the Android build would shadow it and break UI tests.
+// The bundled one is checked in the built APK instead (scripts/test_app_apk.py).
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
 }

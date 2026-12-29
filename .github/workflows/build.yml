@@ -50,6 +50,9 @@ jobs:
           pip install --quiet pillow
           APK_PATH=app/build/outputs/apk/release/app-release.apk python -m unittest discover -s release-apk -p "test_*.py" -v
 
+      - name: Test the built APK (Wireless ADB pairing needs the bundled Conscrypt)
+        run: APK_PATH=app/build/outputs/apk/release/app-release.apk python -m unittest discover -s scripts -p "test_*.py" -v
+
       - uses: actions/upload-artifact@v4
         with:
           name: app-drawer-apk
